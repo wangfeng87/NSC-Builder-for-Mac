@@ -1,4 +1,5 @@
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, TextIO
@@ -21,10 +22,13 @@ class EventEmitter:
     ) -> None:
         event = {"jobID": job_id, "kind": kind, "message": message}
         if progress is not None:
+            if not math.isfinite(progress):
+                raise ValueError("progress must be finite")
             event["progress"] = progress
         if payload is not None:
             event["payload"] = payload
-        self._stream.write(json.dumps(event, separators=(",", ":")) + "\n")
+        encoded = json.dumps(event, separators=(",", ":"), allow_nan=False)
+        self._stream.write(encoded + "\n")
         self._stream.flush()
 
 

@@ -22,6 +22,13 @@ class JobRequestTests(unittest.TestCase):
         with self.assertRaises(RequestError):
             JobRequest.from_json('{"id":"1","operation":"erase","inputs":[]}')
 
+    def test_rejects_non_string_operations_as_request_errors(self):
+        for operation in ([], {}, None):
+            with self.subTest(operation=operation), self.assertRaises(RequestError):
+                JobRequest.from_json(
+                    json.dumps({"id": "1", "operation": operation, "inputs": []})
+                )
+
     def test_rejects_empty_id(self):
         with self.assertRaises(RequestError):
             JobRequest.from_json(
@@ -75,6 +82,30 @@ class JobRequestTests(unittest.TestCase):
                 '{"id":"keys","operation":"validateKeys","keyPath":"prod.keys"}'
             )
 
+    def test_rejects_embedded_nul_in_every_path_field(self):
+        requests = (
+            {
+                "id": "1",
+                "operation": "inspect",
+                "inputs": ["/tmp/a\0.nsp"],
+            },
+            {
+                "id": "keys",
+                "operation": "validateKeys",
+                "keyPath": "/tmp/a\0.keys",
+            },
+            {
+                "id": "1",
+                "operation": "inspect",
+                "inputs": ["/tmp/a.nsp"],
+                "outputDirectory": "/tmp/out\0put",
+            },
+        )
+
+        for request in requests:
+            with self.subTest(request=request), self.assertRaises(RequestError):
+                JobRequest.from_json(json.dumps(request))
+
 
 class EventEmitterTests(unittest.TestCase):
     def test_emits_one_compact_json_object_and_newline(self):
@@ -104,6 +135,36 @@ class EventEmitterTests(unittest.TestCase):
             json.loads(stream.getvalue()),
             {"jobID": "job-1", "kind": "started", "message": "started"},
         )
+
+    def test_rejects_nan_progress_without_writing(self):
+        stream = io.StringIO()
+
+        with self.assertRaises(ValueError):
+            EventEmitter(stream).emit(
+                "job-1", "progress", "working", progress=float("nan")
+            )
+
+        self.assertEqual(stream.getvalue(), "")
+
+    def test_rejects_infinite_progress_without_writing(self):
+        for progress in (float("inf"), float("-inf")):
+            with self.subTest(progress=progress):
+                stream = io.StringIO()
+                with self.assertRaises(ValueError):
+                    EventEmitter(stream).emit(
+                        "job-1", "progress", "working", progress=progress
+                    )
+                self.assertEqual(stream.getvalue(), "")
+
+    def test_rejects_non_finite_numbers_in_payload(self):
+        stream = io.StringIO()
+
+        with self.assertRaises(ValueError):
+            EventEmitter(stream).emit(
+                "job-1", "progress", "working", payload={"value": float("nan")}
+            )
+
+        self.assertEqual(stream.getvalue(), "")
 
 
 class CLITests(unittest.TestCase):
@@ -152,6 +213,30 @@ class CLITests(unittest.TestCase):
             ),
             stdout,
         )
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(json.loads(stdout.getvalue())["kind"], "error")
+
+    def test_malformed_operations_are_request_errors(self):
+        for operation in ([], {}, None):
+            with self.subTest(operation=operation):
+                stdout = io.StringIO()
+                request = json.dumps(
+                    {"id": "1", "operation": operation, "inputs": []}
+                )
+
+                exit_code = main(io.StringIO(request + "\n"), stdout)
+
+                self.assertEqual(exit_code, 2)
+                self.assertEqual(json.loads(stdout.getvalue())["kind"], "error")
+
+    def test_nul_key_path_is_a_request_error(self):
+        stdout = io.StringIO()
+        request = json.dumps(
+            {"id": "keys", "operation": "validateKeys", "keyPath": "/tmp/a\0.keys"}
+        )
+
+        exit_code = main(io.StringIO(request + "\n"), stdout)
 
         self.assertEqual(exit_code, 2)
         self.assertEqual(json.loads(stdout.getvalue())["kind"], "error")

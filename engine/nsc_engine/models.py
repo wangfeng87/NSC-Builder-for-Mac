@@ -16,16 +16,20 @@ class RequestError(ValueError):
     """A request that cannot be safely dispatched."""
 
 
-def _optional_absolute_path(data: Dict[str, Any], field: str) -> Optional[Path]:
-    raw_path = data.get(field)
-    if raw_path is None:
-        return None
-    if not isinstance(raw_path, str) or not raw_path:
+def _absolute_path(raw_path: Any, field: str) -> Path:
+    if not isinstance(raw_path, str) or not raw_path or "\0" in raw_path:
         raise RequestError("%s must be a non-empty absolute path" % field)
     path = Path(raw_path)
     if not path.is_absolute():
         raise RequestError("%s must be an absolute path" % field)
     return path
+
+
+def _optional_absolute_path(data: Dict[str, Any], field: str) -> Optional[Path]:
+    raw_path = data.get(field)
+    if raw_path is None:
+        return None
+    return _absolute_path(raw_path, field)
 
 
 @dataclass(frozen=True)
@@ -51,7 +55,7 @@ class JobRequest:
             raise RequestError("id must be a non-empty string")
 
         operation = data.get("operation")
-        if operation not in SUPPORTED_OPERATIONS:
+        if not isinstance(operation, str) or operation not in SUPPORTED_OPERATIONS:
             raise RequestError("unsupported operation")
 
         raw_inputs = data.get("inputs", [])
@@ -59,14 +63,12 @@ class JobRequest:
             isinstance(item, str) and item for item in raw_inputs
         ):
             raise RequestError("inputs must be a list of paths")
-        inputs = tuple(Path(item) for item in raw_inputs)
+        inputs = tuple(_absolute_path(item, "input") for item in raw_inputs)
         if operation in FILE_OPERATIONS and not inputs:
             raise RequestError("file operation requires at least one input")
         if operation == "validateKeys" and inputs:
             raise RequestError("validateKeys does not accept file inputs")
         for path in inputs:
-            if not path.is_absolute():
-                raise RequestError("input paths must be absolute")
             if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
                 raise RequestError("unsupported input extension")
 
