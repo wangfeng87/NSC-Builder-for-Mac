@@ -1,7 +1,7 @@
 import Foundation
 
 @Observable
-final class KeyStore {
+final class KeyStore: @unchecked Sendable {
     private let fileManager = FileManager.default
 
     var keyURL: URL? {
