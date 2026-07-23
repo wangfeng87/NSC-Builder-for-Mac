@@ -1,35 +1,13 @@
-import json
-import math
+"""Protocol: request parsing, dispatch, and NDJSON event emission."""
+
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, TextIO
 
+from . import operations
+from .events import EventEmitter
 from .keys import validate_key_text
-from .models import JobRequest, RequestError
-
-
-class EventEmitter:
-    def __init__(self, stream: TextIO) -> None:
-        self._stream = stream
-
-    def emit(
-        self,
-        job_id: str,
-        kind: str,
-        message: str,
-        progress: Optional[float] = None,
-        payload: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        event = {"jobID": job_id, "kind": kind, "message": message}
-        if progress is not None:
-            if not math.isfinite(progress):
-                raise ValueError("progress must be finite")
-            event["progress"] = progress
-        if payload is not None:
-            event["payload"] = payload
-        encoded = json.dumps(event, separators=(",", ":"), allow_nan=False)
-        self._stream.write(encoded + "\n")
-        self._stream.flush()
+from .models import FILE_OPERATIONS, JobRequest, RequestError
 
 
 def read_request(stream: TextIO) -> JobRequest:
@@ -48,15 +26,28 @@ def _read_keys(path: Path) -> str:
         raise RequestError("unable to read key file") from error
 
 
-def dispatch(request: JobRequest) -> Dict[str, Any]:
-    if request.operation != "validateKeys":
-        raise RequestError("handler unavailable for operation: %s" % request.operation)
+def dispatch(request: JobRequest, emit: EventEmitter) -> Optional[Dict[str, Any]]:
+    if request.operation == "validateKeys":
+        assert request.key_path is not None
+        validation = validate_key_text(_read_keys(request.key_path))
+        if not validation.syntax_valid:
+            raise RequestError(
+                "key validation failed: %s" % "; ".join(validation.errors)
+            )
+        return validation.to_payload()
 
-    assert request.key_path is not None
-    validation = validate_key_text(_read_keys(request.key_path))
-    if not validation.syntax_valid:
-        raise RequestError("key validation failed: %s" % "; ".join(validation.errors))
-    return validation.to_payload()
+    if request.operation in FILE_OPERATIONS:
+        if request.key_path is None:
+            raise RequestError("file operations require a keyPath")
+        handler = operations.HANDLERS.get(request.operation)
+        if handler is None:
+            raise RequestError(
+                "handler unavailable for operation: %s" % request.operation
+            )
+        handler(request, emit)
+        return None
+
+    raise RequestError("unsupported operation: %s" % request.operation)
 
 
 def main(stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> int:
@@ -67,7 +58,7 @@ def main(stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> int
         request = read_request(input_stream)
         job_id = request.id
         emitter.emit(job_id, "started", "started")
-        payload = dispatch(request)
+        payload = dispatch(request, emitter)
         emitter.emit(job_id, "completed", "completed", payload=payload)
         return 0
     except RequestError as error:

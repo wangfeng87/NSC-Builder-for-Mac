@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nsc_engine.models import JobRequest, RequestError
-from nsc_engine.protocol import EventEmitter, main
+from nsc_engine.events import EventEmitter
+from nsc_engine.protocol import main
 
 
 class JobRequestTests(unittest.TestCase):
@@ -188,7 +189,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual([event["kind"] for event in events], ["started", "completed"])
         self.assertTrue(events[-1]["payload"]["syntaxValid"])
 
-    def test_unavailable_handler_is_a_request_error(self):
+    def test_file_operation_without_key_path_is_a_request_error(self):
         stdout = io.StringIO()
 
         exit_code = main(
@@ -201,7 +202,7 @@ class CLITests(unittest.TestCase):
         events = [json.loads(line) for line in stdout.getvalue().splitlines()]
         self.assertEqual(exit_code, 2)
         self.assertEqual([event["kind"] for event in events], ["started", "error"])
-        self.assertIn("unavailable", events[-1]["message"])
+        self.assertIn("keyPath", events[-1]["message"])
 
     def test_rejects_more_than_one_request(self):
         stdout = io.StringIO()
