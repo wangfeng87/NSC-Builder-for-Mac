@@ -1,1 +1,7 @@
 .worktrees/
+dist/
+.build/
+.build-tools/
+*.spec
+__pycache__/
+*.py[cod]
