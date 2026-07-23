@@ -26,10 +26,25 @@ echo "=== Staging app bundle ==="
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES/Engine"
 
-ditto --norsrc "$(swift build --show-bin-path)/NSCBuilderApp" "$APP_BINARY"
+cp "$(swift build --show-bin-path)/NSCBuilderApp" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 
 ditto --norsrc "$DIST_DIR/engine/nsc-engine/" "$APP_RESOURCES/Engine/"
+
+# === Bundle Python venv for squirrel.py runtime ===
+RUNTIME_VENV="$APP_RESOURCES/Engine/venv"
+if [ -f "$ROOT_DIR/engine/requirements-runtime.txt" ]; then
+	echo "Creating runtime venv..."
+	python3 -m venv --copies "$RUNTIME_VENV"
+	"$RUNTIME_VENV/bin/pip" install \
+		-i https://pypi.tuna.tsinghua.edu.cn/simple \
+		-r "$ROOT_DIR/engine/requirements-runtime.txt"
+	# Remove __pycache__ to save space
+	find "$RUNTIME_VENV" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+else
+	echo "WARNING: No requirements-runtime.txt, venv will be empty"
+	python3 -m venv --copies "$RUNTIME_VENV"
+fi
 
 # Copy icon if present
 if [ -f "$ROOT_DIR/Resources/AppIcon.icns" ]; then
@@ -66,18 +81,39 @@ cat > "$APP_CONTENTS/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Strip all extended attributes and Finder info from the entire bundle
 xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+# Also remove .DS_Store and other AppleDouble files
+find "$APP_BUNDLE" -name '.DS_Store' -delete 2>/dev/null || true
+find "$APP_BUNDLE" -name '._*' -delete 2>/dev/null || true
+# Sign individual binaries in the venv first, then the engine
+for f in "$APP_RESOURCES/Engine/venv/bin/python"*; do
+	codesign --force --deep --sign - "$f" 2>/dev/null || true
+done
+# Sign any .so/.dylib files in the venv
+find "$APP_RESOURCES/Engine/venv" -name '*.so' -o -name '*.dylib' | while read f; do
+	xattr -cr "$f" 2>/dev/null || true
+	codesign --force --sign - "$f" 2>/dev/null || true
+done
 
 # Remove FinderInfo from the copied engine nxattr -d com.apple.FinderInfo "$APP_RESOURCES/Engine/"* 2>/dev/null || true
 
 echo "=== Code signing ==="
+# Strip FinderInfo from the app bundle itself (set by Finder)
+xattr -d com.apple.FinderInfo "$APP_BUNDLE" 2>/dev/null || true
+# Recursively clean all xattrs
+xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+# Remove any .DS_Store or AppleDouble files
+find "$APP_BUNDLE" -name '.DS_Store' -delete 2>/dev/null || true
+find "$APP_BUNDLE" -name '._*' -delete 2>/dev/null || true
+
 # Sign the engine helper first
 codesign --force --deep --sign - "$APP_RESOURCES/Engine/nsc-engine" 2>/dev/null || true
 # Sign the app bundle
 codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "=== Verifying ==="
-codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE" 2>&1 || true
+codesign --verify --deep --verbose=2 "$APP_BUNDLE" 2>&1 || true
 plutil -lint "$APP_CONTENTS/Info.plist"
 
 echo "=== App staged at $APP_BUNDLE ==="

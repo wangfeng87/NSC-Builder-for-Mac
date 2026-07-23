@@ -22,6 +22,28 @@ def _resolve_vendor_ztools() -> Path:
         return candidate
     raise FileNotFoundError("Cannot find vendor ztools directory")
 
+def _find_python_for_squirrel() -> str:
+    """Return a Python interpreter that can import squirrel.py dependencies.
+
+    When the engine is frozen (PyInstaller onedir), ``sys.executable`` is the
+    frozen binary which does not carry third-party packages.  We look for a
+    bundled venv first, then fall back to the system Python.
+    """
+    if getattr(sys, "frozen", False):
+        # PyInstaller onedir: Resources/Engine/venv/bin/python3
+        bundled_venv = (
+            Path(sys.executable).resolve().parent.parent
+            / "Resources" / "Engine" / "venv" / "bin" / "python3"
+        )
+        if bundled_venv.is_file():
+            return os.fspath(bundled_venv)
+        # Fallback: try system Python
+        for candidate in ["/usr/bin/python3", "/usr/local/bin/python3"]:
+            if os.path.isfile(candidate):
+                return candidate
+    return sys.executable
+
+
 _SOURCE_DIR = _resolve_vendor_ztools()
 _SQUIRREL = _SOURCE_DIR / "squirrel.py"
 
@@ -121,7 +143,7 @@ def run(
     ]
     env["PYTHONPATH"] = os.pathsep.join(paths)
 
-    cmd = [sys.executable, os.fspath(_SQUIRREL), *filtered]
+    cmd = [_find_python_for_squirrel(), os.fspath(_SQUIRREL), *filtered]
 
     # NXKeys.ProdKeys() is instantiated at module import time and looks for
     # keys.txt in the current working directory.  Copy the real key file so

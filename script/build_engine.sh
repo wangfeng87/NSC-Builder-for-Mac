@@ -39,6 +39,15 @@ SOURCE_PATHS="$VENDOR_DIR/py/ztools"
 	--workpath "$BUILD_TOOLS/pyinstaller-work" \
 	--add-data "$SOURCE_PATHS:Vendor/NSCBuilder/py/ztools" \
 	--add-data "$ENGINE_DIR/nsc_engine:nsc_engine" \
+	--hidden-import nsc_engine \
+	--hidden-import nsc_engine.models \
+	--hidden-import nsc_engine.operations \
+	--hidden-import nsc_engine.upstream \
+	--hidden-import nsc_engine.workspace \
+	--hidden-import nsc_engine.events \
+	--hidden-import nsc_engine.keys \
+	--hidden-import nsc_engine.protocol \
+	--hidden-import nsc_engine.output \
 	"$ENGINE_DIR/nsc_engine/__main__.py"
 
 echo "Engine built: $DIST_DIR/engine/nsc-engine/nsc-engine"
