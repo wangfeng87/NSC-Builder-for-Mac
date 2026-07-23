@@ -1,0 +1,112 @@
+diff --git a/py/ztools/lib/Keys.py b/py/ztools/lib/Keys.py
+--- a/py/ztools/lib/Keys.py
++++ b/py/ztools/lib/Keys.py
+@@ -1,3 +1,4 @@
++import os
+ import re
+ import aes128
+ from binascii import hexlify as hx, unhexlify as uhx
+@@ -132,23 +133,25 @@ def load(fileName):
+ 		else:
+ 			pass
+ 
+-if sq_settings.key_system =="production":
+-	raw_keys_file = Path('keys.txt')
+-	raw_keys_file2 = Path('ztools\\keys.txt')
+-	raw_keys_file3 = Path('ztools/keys.txt')
++environment_keys_path = os.environ.get('NSCB_KEYS_PATH')
++if environment_keys_path is not None:
++	raw_keys_file = Path(environment_keys_path).expanduser()
++	if not raw_keys_file.is_absolute():
++		raise ValueError('NSCB_KEYS_PATH must be an absolute path')
++	raw_keys_files = (raw_keys_file,)
+ else:
+-	raw_keys_file = Path('dev_keys.txt')
+-	raw_keys_file2 = Path('ztools\\dev_keys.txt')
+-	raw_keys_file3 = Path('ztools/keys.txt')	
+-	
+-if raw_keys_file.is_file():
+-	load(raw_keys_file)
+-elif raw_keys_file2.is_file():
+-	load(raw_keys_file2)
+-elif raw_keys_file3.is_file():
+-	load(raw_keys_file3)	
+-	
+-if not raw_keys_file.is_file() and not raw_keys_file2.is_file() and not raw_keys_file3.is_file():
++	if sq_settings.key_system =="production":
++		raw_keys_files = (
++			Path('keys.txt'), Path('ztools\\keys.txt'), Path('ztools/keys.txt'))
++	else:
++		raw_keys_files = (
++			Path('dev_keys.txt'), Path('ztools\\dev_keys.txt'), Path('ztools/keys.txt'))
++
++for raw_keys_file in raw_keys_files:
++	if raw_keys_file.is_file():
++		load(raw_keys_file)
++		break
++else:
+ 	print('keys.txt missing')
+ 		
+ #for k in titleKeks:
+diff --git a/py/ztools/squirrel.py b/py/ztools/squirrel.py
+--- a/py/ztools/squirrel.py
++++ b/py/ztools/squirrel.py
+@@ -35,9 +35,19 @@ import json
+ from zipfile import ZipFile
+ 
+-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+-sys.path.insert(0, 'lib')
++SOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
++environment_work_dir = os.environ.get('NSCB_WORK_DIR')
++if environment_work_dir is None:
++	WORK_DIR = SOURCE_DIR
++else:
++	if not os.path.isabs(environment_work_dir):
++		raise ValueError('NSCB_WORK_DIR must be an absolute path')
++	WORK_DIR = os.path.abspath(os.path.expanduser(environment_work_dir))
++
++os.makedirs(WORK_DIR, exist_ok=True)
++os.chdir(WORK_DIR)
++sys.path.insert(0, os.path.join(SOURCE_DIR, 'lib'))
+ try:
+-	sys.path.insert(0, 'private')
++	sys.path.insert(0, os.path.join(SOURCE_DIR, 'private'))
+ except:pass	
+ import sq_settings
+ sq_settings.set_prod_environment()
+@@ -46,29 +56,13 @@ import Config
+ import Status	
+ 
+ # SET ENVIRONMENT
+-squirrel_dir=os.path.abspath(os.curdir)
+-NSCB_dir=os.path.abspath('../'+(os.curdir))
+-
+-if os.path.exists(os.path.join(squirrel_dir,'ztools')):
+-	NSCB_dir=squirrel_dir
+-	zconfig_dir=os.path.join(NSCB_dir, 'zconfig')
+-	ztools_dir=os.path.join(NSCB_dir,'ztools')
+-	squirrel_dir=ztools_dir
+-elif os.path.exists(os.path.join(NSCB_dir,'ztools')):
+-	squirrel_dir=squirrel_dir
+-	ztools_dir=os.path.join(NSCB_dir, 'ztools')
+-	zconfig_dir=os.path.join(NSCB_dir, 'zconfig')
+-else:
+-	ztools_dir=os.path.join(NSCB_dir, 'ztools')
+-	zconfig_dir=os.path.join(NSCB_dir, 'zconfig')
+-
+-if os.path.exists(zconfig_dir):
+-	DATABASE_folder=os.path.join(zconfig_dir, 'DB')
+-else:
+-	DATABASE_folder=os.path.join(squirrel_dir, 'DB')
++squirrel_dir=SOURCE_DIR
++NSCB_dir=os.path.dirname(SOURCE_DIR)
++ztools_dir=SOURCE_DIR
++zconfig_dir=os.path.join(WORK_DIR, 'zconfig')
++DATABASE_folder=os.path.join(zconfig_dir, 'DB')
+ 
+-if not os.path.exists(DATABASE_folder):
+-	os.makedirs(DATABASE_folder)
++os.makedirs(DATABASE_folder, exist_ok=True)
+ 
+ if __name__ == '__main__':
+ 	try:
