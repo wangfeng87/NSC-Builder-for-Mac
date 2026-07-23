@@ -4,9 +4,25 @@ import os
 import subprocess
 from pathlib import Path
 from typing import List, Optional
+import shutil
 
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_SOURCE_DIR = _REPOSITORY_ROOT / "Vendor" / "NSCBuilder" / "py" / "ztools"
+import sys
+
+def _resolve_vendor_ztools() -> Path:
+    # PyInstaller frozen: vendor is inside _internal
+    if getattr(sys, "frozen", False):
+        internal = Path(sys.executable).parent / "_internal"
+        candidate = internal / "Vendor" / "NSCBuilder" / "py" / "ztools"
+        if candidate.is_dir():
+            return candidate
+    # Development: relative to this file
+    repo_root = Path(__file__).resolve().parents[2]
+    candidate = repo_root / "Vendor" / "NSCBuilder" / "py" / "ztools"
+    if candidate.is_dir():
+        return candidate
+    raise FileNotFoundError("Cannot find vendor ztools directory")
+
+_SOURCE_DIR = _resolve_vendor_ztools()
 _SQUIRREL = _SOURCE_DIR / "squirrel.py"
 
 _ALLOWED_COMMANDS = frozenset(
@@ -97,9 +113,20 @@ def run(
     env["NSCB_KEYS_PATH"] = os.fspath(key_path)
     env["NSCB_WORK_DIR"] = os.fspath(work_dir)
     env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONPATH"] = os.fspath(_SOURCE_DIR)
+    paths = [
+        os.fspath(_SOURCE_DIR),
+        os.path.join(_SOURCE_DIR, "lib"),
+        os.path.join(_SOURCE_DIR, "Fs"),
+        os.path.join(_SOURCE_DIR, "nutFs"),
+    ]
+    env["PYTHONPATH"] = os.pathsep.join(paths)
 
-    cmd = [os.fspath(_SQUIRREL), *filtered]
+    cmd = [sys.executable, os.fspath(_SQUIRREL), *filtered]
+
+    # NXKeys.ProdKeys() is instantiated at module import time and looks for
+    # keys.txt in the current working directory.  Copy the real key file so
+    # the import succeeds.
+    shutil.copy2(os.fspath(key_path), work_dir / "keys.txt")
 
     return subprocess.run(
         cmd,

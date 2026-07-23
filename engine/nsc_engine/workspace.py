@@ -1,6 +1,7 @@
 """Isolated job workspaces and output commitment."""
 
 import os
+import shutil
 import signal
 import tempfile
 from pathlib import Path
@@ -56,4 +57,4 @@ def commit_output(source: Path, destination: Path) -> None:
     """
     if not source.is_file():
         raise FileNotFoundError(source)
-    os.replace(source, destination)
+    shutil.move(os.fspath(source), os.fspath(destination))

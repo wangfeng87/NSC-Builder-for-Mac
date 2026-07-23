@@ -19,13 +19,19 @@ def _check_cancelled() -> None:
         raise KeyboardInterrupt
 
 
+_SKIP_SUFFIXES = frozenset({".txt", ".json", ".py", ".pyc"})
+
 def _find_output(work: Path) -> Path:
-    """Find the first non-input file within *work* (deeply) and return its
-    path, or raise FileNotFoundError."""
+    """Find the first significant output file within *work* (deeply).
+
+    Skips helper files such as file lists (``.txt``) and metadata.
+    Raises FileNotFoundError if nothing eligible is found.
+    """
     for dirpath_str, _dirnames, filenames in os.walk(work):
         for filename in filenames:
             candidate = Path(dirpath_str) / filename
-            if candidate.is_file():
+            suffix = candidate.suffix.lower()
+            if candidate.is_file() and suffix not in _SKIP_SUFFIXES:
                 return candidate
     raise FileNotFoundError("no output produced inside %s" % work)
 
@@ -125,12 +131,17 @@ def handle_convert(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
     _check_cancelled()
 
     with JobWorkspace(request.id) as work:
-        _run_upstream(
+        result = _run_upstream(
             ["-dc", str(input_path), "-t", target, "-o", str(work)],
             key_path=request.key_path,
             work_dir=work,
             timeout_s=3600,
         )
+        if result.returncode != 0:
+            raise RuntimeError(
+                "convert failed (rc=%d):\nSTDOUT: %s\nSTDERR: %s"
+                % (result.returncode, result.stdout[-2000:], result.stderr[-2000:])
+            )
         output = _find_output(work)
         source_dir = input_path.parent
         new_suffix = ".xci" if target == "xci" else ".nsp"
@@ -152,7 +163,7 @@ def handle_pack(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
             "\n".join(str(p) for p in request.inputs), encoding="utf-8"
         )
 
-        _run_upstream(
+        result = _run_upstream(
             [
                 "-dmul",
                 "calculate",
@@ -167,6 +178,11 @@ def handle_pack(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
             work_dir=work,
             timeout_s=3600,
         )
+        if result.returncode != 0:
+            raise RuntimeError(
+                "pack failed (rc=%d):\nSTDOUT: %s\nSTDERR: %s"
+                % (result.returncode, result.stdout[-2000:], result.stderr[-2000:])
+            )
         output = _find_output(work)
         source_dir = request.inputs[0].parent
         desired = source_dir / ("packed.%s" % target)
