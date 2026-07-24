@@ -127,6 +127,34 @@ class OperationsRoutingTests(unittest.TestCase):
             self.assertIn("-dmul", args)
             self.assertIn("-tfile", args)
 
+    def test_pack_preserves_upstream_game_filename(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            inp_a = root / "Mario Kart 8 Deluxe [0100152000022000] [v0].nsp"
+            inp_b = root / "[UPD][v3.0.5][0100152000022800][v1376256].nsp"
+            inp_a.write_text("base", encoding="utf-8")
+            inp_b.write_text("update", encoding="utf-8")
+            req = _make_request(
+                "pack", [str(inp_a), str(inp_b)],
+                destination_format="xci", key_path=str(self.key_path),
+            )
+            generated_name = (
+                "Mario Kart 8 Deluxe [0100152000022000] "
+                "[v1376256] (1G+1U).xci"
+            )
+
+            def fake_find_output(work):
+                out = work / generated_name
+                out.write_text("fake output", encoding="utf-8")
+                return out
+
+            with mock.patch("nsc_engine.operations._find_output", fake_find_output):
+                result = operations.handle_pack(req, self.emit)
+
+            self.assertEqual(result, root / generated_name)
+            self.assertTrue((root / generated_name).is_file())
+            self.assertFalse((root / "packed.xci").exists())
+
 
 class OperationsSafetyTests(unittest.TestCase):
     """Verify original files are never mutated."""

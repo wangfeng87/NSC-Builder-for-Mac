@@ -21,6 +21,20 @@ def _frozen_engine():
 
 
 class FrozenEngineTests(unittest.TestCase):
+    def test_frozen_engine_finds_bundled_runtime_python(self):
+        engine = _frozen_engine()
+        runtime_python = engine.parent / "venv" / "bin" / "python3"
+        if not runtime_python.is_file():
+            self.skipTest("staged runtime venv not found")
+
+        result = subprocess.run(
+            [str(runtime_python), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_invalid_key_returns_error_events_with_no_key_contents(self):
         engine = _frozen_engine()
 

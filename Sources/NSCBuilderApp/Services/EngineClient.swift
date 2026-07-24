@@ -22,7 +22,10 @@ final class EngineClient {
         }
     }
 
-    func run(request: JobRequest) async throws -> [EngineEvent] {
+    func run(
+        request: JobRequest,
+        onEvent: @escaping @MainActor (EngineEvent) -> Void
+    ) async throws {
         guard FileManager.default.isExecutableFile(atPath: engineURL.path) else {
             throw EngineClientError.notFound
         }
@@ -46,30 +49,18 @@ final class EngineClient {
         try process.run()
 
         let stdoutHandle = stdoutPipe.fileHandleForReading
-        var buffer = Data()
-        var events: [EngineEvent] = []
-        var isReading = true
         let decoder = JSONDecoder()
 
-        while isReading {
+        for try await line in stdoutHandle.bytes.lines {
             if Task.isCancelled {
                 process.terminate()
                 throw EngineClientError.cancelled
             }
-            let available = (try? stdoutHandle.read(upToCount: 4096)) ?? Data()
-            if available.isEmpty {
-                isReading = false
+            guard let data = line.data(using: .utf8),
+                  let event = try? decoder.decode(EngineEvent.self, from: data) else {
                 continue
             }
-            buffer.append(available)
-            while let nl = buffer.range(of: Data([0x0A])) {
-                let line = buffer.subdata(in: 0..<nl.lowerBound)
-                buffer.removeSubrange(0...nl.lowerBound)
-                guard !line.isEmpty else { continue }
-                if let event = try? decoder.decode(EngineEvent.self, from: line) {
-                    events.append(event)
-                }
-            }
+            onEvent(event)
         }
 
         process.waitUntilExit()
@@ -78,7 +69,6 @@ final class EngineClient {
         if process.terminationStatus != 0 {
             throw EngineClientError.exit(process.terminationStatus)
         }
-        return events
     }
 
     nonisolated func cancel() {

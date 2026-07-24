@@ -42,6 +42,16 @@ struct JobRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if case .running(let stage, let progress) = job.state {
+                ProgressView(value: progress, total: 1) {
+                    Text(stage)
+                        .font(.caption)
+                } currentValueLabel: {
+                    Text("\(Int(progress * 100))%")
+                        .font(.caption.monospacedDigit())
+                }
+                .progressViewStyle(.linear)
+            }
         }
         .padding(.vertical, 4)
         .contextMenu {

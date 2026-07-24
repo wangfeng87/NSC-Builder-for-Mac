@@ -52,6 +52,12 @@ class JobRequestTests(unittest.TestCase):
                 '{"id":"1","operation":"inspect","inputs":["/tmp/a.zip"]}'
             )
 
+    def test_rejects_macos_appledouble_metadata_files(self):
+        with self.assertRaises(RequestError):
+            JobRequest.from_json(
+                '{"id":"1","operation":"inspect","inputs":["/tmp/._game.nsp"]}'
+            )
+
     def test_accepts_all_supported_extensions_case_insensitively(self):
         request = JobRequest.from_json(
             '{"id":"1","operation":"pack","inputs":['

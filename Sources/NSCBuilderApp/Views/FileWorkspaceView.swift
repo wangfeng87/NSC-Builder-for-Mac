@@ -99,7 +99,7 @@ struct FileWorkspaceView: View {
         switch operation {
         case .inspect: return "查看信息"
         case .verify:  return "开始校验"
-        case .convert: return "开始转换"
+        case .convert: return selectedURLs.count > 1 ? "合并并打包" : "开始转换"
         case .rename:  return "开始重命名"
         case .pack:    return "开始打包"
         default:       return "开始"
@@ -116,7 +116,7 @@ struct FileWorkspaceView: View {
                                       .init(filenameExtension: "nsx")!]
         panel.canChooseDirectories = false
         if panel.runModal() == .OK {
-            selectedURLs = panel.urls
+            selectedURLs = panel.urls.filter(isSupportedInput)
         }
     }
 
@@ -125,7 +125,7 @@ struct FileWorkspaceView: View {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 if let url {
                     DispatchQueue.main.async {
-                        if !selectedURLs.contains(url) {
+                        if isSupportedInput(url), !selectedURLs.contains(url) {
                             selectedURLs.append(url)
                         }
                     }
@@ -136,12 +136,18 @@ struct FileWorkspaceView: View {
 
     private func startJob() {
         let job = Job(
-            operation: operation,
+            operation: operation == .convert && selectedURLs.count > 1 ? .pack : operation,
             inputs: selectedURLs,
             destinationFormat: needsFormatPicker ? destinationFormat : nil
         )
         store.enqueue(job)
         selectedURLs.removeAll()
+    }
+
+    private func isSupportedInput(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        let supported = ["nsp", "xci", "nsz", "xcz", "nsx"]
+        return !name.hasPrefix("._") && supported.contains(url.pathExtension.lowercased())
     }
 
     private func formattedSize(for url: URL) -> String {

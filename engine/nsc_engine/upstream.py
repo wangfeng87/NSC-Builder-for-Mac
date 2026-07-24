@@ -2,8 +2,9 @@
 
 import os
 import subprocess
+import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 import shutil
 
 import sys
@@ -31,10 +32,7 @@ def _find_python_for_squirrel() -> str:
     """
     if getattr(sys, "frozen", False):
         # PyInstaller onedir: Resources/Engine/venv/bin/python3
-        bundled_venv = (
-            Path(sys.executable).resolve().parent.parent
-            / "Resources" / "Engine" / "venv" / "bin" / "python3"
-        )
+        bundled_venv = Path(sys.executable).resolve().parent / "venv" / "bin" / "python3"
         if bundled_venv.is_file():
             return os.fspath(bundled_venv)
         # Fallback: try system Python
@@ -123,6 +121,7 @@ def run(
     key_path: Path,
     work_dir: Path,
     timeout_s: int = 3600,
+    progress_callback: Optional[Callable[[int], None]] = None,
 ) -> subprocess.CompletedProcess:
     """Invoke squirrel.py with the given arguments.
 
@@ -135,6 +134,13 @@ def run(
     env["NSCB_KEYS_PATH"] = os.fspath(key_path)
     env["NSCB_WORK_DIR"] = os.fspath(work_dir)
     env["PYTHONUNBUFFERED"] = "1"
+    if getattr(sys, "frozen", False):
+        framework_home = (
+            Path(sys.executable).resolve().parent
+            / "_internal" / "Python3.framework" / "Versions" / "3.9"
+        )
+        if framework_home.is_dir():
+            env["PYTHONHOME"] = os.fspath(framework_home)
     paths = [
         os.fspath(_SOURCE_DIR),
         os.path.join(_SOURCE_DIR, "lib"),
@@ -150,11 +156,30 @@ def run(
     # the import succeeds.
     shutil.copy2(os.fspath(key_path), work_dir / "keys.txt")
 
-    return subprocess.run(
+    process = subprocess.Popen(
         cmd,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=timeout_s,
         cwd=work_dir,
         env=env,
     )
+    started = time.monotonic()
+    last_size = -1
+    while process.poll() is None:
+        if time.monotonic() - started > timeout_s:
+            process.kill()
+            process.communicate()
+            raise subprocess.TimeoutExpired(cmd, timeout_s)
+        if progress_callback is not None:
+            size = sum(
+                path.stat().st_size
+                for path in work_dir.rglob("*")
+                if path.is_file() and path.suffix.lower() not in {".txt", ".json"}
+            )
+            if size != last_size:
+                progress_callback(size)
+                last_size = size
+        time.sleep(0.4)
+    stdout, stderr = process.communicate()
+    return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)

@@ -5,7 +5,7 @@ import shutil
 import signal
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 _cancelled = False
 
@@ -48,7 +48,11 @@ class JobWorkspace:
         return self._path
 
 
-def commit_output(source: Path, destination: Path) -> None:
+def commit_output(
+    source: Path,
+    destination: Path,
+    progress_callback: Optional[Callable[[int, int], None]] = None,
+) -> None:
     """Atomically move a single file to its final location.
 
     Raises FileNotFoundError if *source* does not exist and OSError on
@@ -57,4 +61,15 @@ def commit_output(source: Path, destination: Path) -> None:
     """
     if not source.is_file():
         raise FileNotFoundError(source)
-    shutil.move(os.fspath(source), os.fspath(destination))
+    total = source.stat().st_size
+    copied = 0
+    with source.open("rb") as src, destination.open("xb") as dst:
+        while True:
+            chunk = src.read(8 * 1024 * 1024)
+            if not chunk:
+                break
+            dst.write(chunk)
+            copied += len(chunk)
+            if progress_callback is not None:
+                progress_callback(copied, total)
+    source.unlink()

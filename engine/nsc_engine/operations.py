@@ -131,11 +131,22 @@ def handle_convert(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
     _check_cancelled()
 
     with JobWorkspace(request.id) as work:
+        input_size = max(input_path.stat().st_size, 1)
+        last_progress = [-1]
+
+        def report_build(bytes_written: int) -> None:
+            progress = min(0.88, bytes_written / input_size * 0.88)
+            percent = int(progress * 100)
+            if percent != last_progress[0]:
+                last_progress[0] = percent
+                emit.emit(request.id, "convert", "正在生成输出文件…", progress=progress)
+
         result = _run_upstream(
             ["-dc", str(input_path), "-t", target, "-o", str(work)],
             key_path=request.key_path,
             work_dir=work,
             timeout_s=3600,
+            progress_callback=report_build,
         )
         if result.returncode != 0:
             raise RuntimeError(
@@ -147,7 +158,16 @@ def handle_convert(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
         new_suffix = ".xci" if target == "xci" else ".nsp"
         desired = source_dir / (input_path.stem + new_suffix)
         safe = collision_safe_path(desired, {input_path})
-        commit_output(output, safe)
+        commit_output(
+            output,
+            safe,
+            lambda copied, total: emit.emit(
+                request.id,
+                "convert",
+                "正在保存输出文件…",
+                progress=0.88 + (copied / max(total, 1)) * 0.12,
+            ),
+        )
         emit.emit(request.id, "completed", "转换完成", payload={"path": str(safe)})
         return safe
 
@@ -158,6 +178,16 @@ def handle_pack(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
     _check_cancelled()
 
     with JobWorkspace(request.id) as work:
+        input_size = max(sum(path.stat().st_size for path in request.inputs), 1)
+        last_progress = [-1]
+
+        def report_build(bytes_written: int) -> None:
+            progress = min(0.88, bytes_written / input_size * 0.88)
+            percent = int(progress * 100)
+            if percent != last_progress[0]:
+                last_progress[0] = percent
+                emit.emit(request.id, "pack", "正在生成 XCI 文件…", progress=progress)
+
         list_file = work / "packlist.txt"
         list_file.write_text(
             "\n".join(str(p) for p in request.inputs), encoding="utf-8"
@@ -177,6 +207,7 @@ def handle_pack(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
             key_path=request.key_path,
             work_dir=work,
             timeout_s=3600,
+            progress_callback=report_build,
         )
         if result.returncode != 0:
             raise RuntimeError(
@@ -185,9 +216,21 @@ def handle_pack(request: JobRequest, emit: EventEmitter) -> Optional[Path]:
             )
         output = _find_output(work)
         source_dir = request.inputs[0].parent
-        desired = source_dir / ("packed.%s" % target)
+        # NSC Builder derives a useful title/version/content-count filename
+        # from the package metadata. Preserve it instead of replacing it with
+        # the generic "packed.xci" name.
+        desired = source_dir / output.name
         safe = collision_safe_path(desired, set(request.inputs))
-        commit_output(output, safe)
+        commit_output(
+            output,
+            safe,
+            lambda copied, total: emit.emit(
+                request.id,
+                "pack",
+                "正在保存输出文件…",
+                progress=0.88 + (copied / max(total, 1)) * 0.12,
+            ),
+        )
         emit.emit(request.id, "completed", "打包完成", payload={"path": str(safe)})
         return safe
 

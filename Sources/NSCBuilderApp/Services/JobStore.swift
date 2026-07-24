@@ -55,17 +55,14 @@ final class JobStore {
         )
 
         do {
-            let events = try await engineClient.run(request: request)
-            for event in events {
+            try await engineClient.run(request: request) { event in
                 switch event.kind {
                 case .started:
                     job.state = .running(stage: "处理中…", progress: 0)
                 case .error:
                     job.state = .failed(.request(event.message))
-                    return
                 case .engineFailure:
                     job.state = .failed(.engineFailure)
-                    return
                 case .completed:
                     job.state = .completed(payload: event)
                 default:

@@ -69,6 +69,8 @@ class JobRequest:
         if operation == "validateKeys" and inputs:
             raise RequestError("validateKeys does not accept file inputs")
         for path in inputs:
+            if path.name.startswith("._"):
+                raise RequestError("macOS metadata files are not valid game inputs")
             if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
                 raise RequestError("unsupported input extension")
 

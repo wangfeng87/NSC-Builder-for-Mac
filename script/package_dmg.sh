@@ -15,8 +15,13 @@ echo "=== Staging app ==="
 echo "=== Creating DMG ==="
 TMP_DMG_ROOT="$(mktemp -d /tmp/nsc-dmg-XXXXXX)"
 mkdir -p "$TMP_DMG_ROOT"
-cp -R "$APP_BUNDLE" "$TMP_DMG_ROOT/"
+ditto --norsrc "$APP_BUNDLE" "$TMP_DMG_ROOT/$APP_NAME.app"
 ln -s /Applications "$TMP_DMG_ROOT/Applications"
+xattr -cr "$TMP_DMG_ROOT/$APP_NAME.app" 2>/dev/null || true
+find "$TMP_DMG_ROOT/$APP_NAME.app" -type d -exec xattr -d com.apple.FinderInfo {} + 2>/dev/null || true
+find "$TMP_DMG_ROOT/$APP_NAME.app" -type d -exec xattr -d 'com.apple.fileprovider.fpfs#P' {} + 2>/dev/null || true
+codesign --force --deep --sign - "$TMP_DMG_ROOT/$APP_NAME.app"
+codesign --verify --deep --strict --verbose=2 "$TMP_DMG_ROOT/$APP_NAME.app"
 
 rm -f "$DMG_PATH"
 hdiutil create \
